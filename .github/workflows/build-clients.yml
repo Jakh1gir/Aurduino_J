@@ -44,7 +44,7 @@ jobs:
           "$BT/aapt2" compile --dir "$SRC/res" -o "$WORK/compiled.zip"
           "$BT/aapt2" link -o "$WORK/base.apk" -I "$AJ" --manifest "$WORK/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 34 --version-code 2 --version-name 1.1.0 "$WORK/compiled.zip"
           mapfile -d '' JAVA_SOURCES < <(find "$SRC/java" -type f -name '*.java' -print0)
-          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d "$WORK/classes" "${JAVA_SOURCES[@]}"
+          javac -encoding UTF-8 --release 8 -classpath "$AJ" -d "$WORK/classes" "${JAVA_SOURCES[@]}"
           jar cf "$WORK/classes.jar" -C "$WORK/classes" .
           "$BT/d8" --lib "$AJ" --min-api 29 --output "$WORK/dex" "$WORK/classes.jar"
           (cd "$WORK/dex" && zip -q "$WORK/base.apk" classes*.dex)
