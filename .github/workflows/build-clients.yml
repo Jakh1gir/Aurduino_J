@@ -24,23 +24,40 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-          cache-disabled: true
       - name: Install Android SDK
         uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: 11076708
           packages: "platforms;android-35 build-tools;35.0.0"
-      - name: Compile and sign development APK
-        working-directory: clients/android
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Verify and package APK
+      - name: Compile and sign APK with Android SDK (no Gradle)
+        shell: bash
         run: |
-          mkdir -p output
-          cp clients/android/app/build/outputs/apk/debug/app-debug.apk output/J1-Intercom-Android-v1.1.0.apk
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --print-certs output/J1-Intercom-Android-v1.1.0.apk
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          BT="$SDK/build-tools/35.0.0"
+          AJ="$SDK/platforms/android-35/android.jar"
+          SRC="$PWD/clients/android/app/src/main"
+          WORK="$PWD/apk-build"
+          mkdir -p "$WORK/classes" "$WORK/dex" output
+          sed 's/<manifest xmlns:/<manifest package="uz.j1.intercom" xmlns:/' "$SRC/AndroidManifest.xml" > "$WORK/AndroidManifest.xml"
+          "$BT/aapt2" compile --dir "$SRC/res" -o "$WORK/compiled.zip"
+          "$BT/aapt2" link -o "$WORK/base.apk" -I "$AJ" --manifest "$WORK/AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 34 --version-code 2 --version-name 1.1.0 "$WORK/compiled.zip"
+          mapfile -d '' JAVA_SOURCES < <(find "$SRC/java" -type f -name '*.java' -print0)
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$AJ" -d "$WORK/classes" "${JAVA_SOURCES[@]}"
+          jar cf "$WORK/classes.jar" -C "$WORK/classes" .
+          "$BT/d8" --lib "$AJ" --min-api 29 --output "$WORK/dex" "$WORK/classes.jar"
+          (cd "$WORK/dex" && zip -q "$WORK/base.apk" classes*.dex)
+          "$BT/zipalign" -f 4 "$WORK/base.apk" "$WORK/aligned.apk"
+          keytool -genkeypair -keystore "$WORK/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -storetype JKS
+          "$BT/apksigner" sign --ks "$WORK/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out output/J1-Intercom-Android-v1.1.0.apk "$WORK/aligned.apk"
+      - name: Verify and package APK
+        shell: bash
+        run: |
+          BT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}/build-tools/35.0.0"
+          "$BT/apksigner" verify --verbose --print-certs output/J1-Intercom-Android-v1.1.0.apk
+          "$BT/zipalign" -c 4 output/J1-Intercom-Android-v1.1.0.apk
+          "$BT/aapt2" dump badging output/J1-Intercom-Android-v1.1.0.apk
           cd output
           sha256sum J1-Intercom-Android-v1.1.0.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
