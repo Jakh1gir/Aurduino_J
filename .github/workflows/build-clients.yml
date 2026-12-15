@@ -1,0 +1,83 @@
+name: J1-Intercom APK and Windows EXE
+on:
+  push:
+    branches: [main]
+    paths:
+      - J1-Intercom-clients-v1.1.0.zip
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract client sources
+        run: |
+          echo "ed4aa1d90924560907bd3b043fcc8717085e46075899f6ed5cdc6c0feceac359  J1-Intercom-clients-v1.1.0.zip" | sha256sum --check
+          python3 -m zipfile -e J1-Intercom-clients-v1.1.0.zip clients
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile and sign development APK
+        working-directory: clients/android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify and package APK
+        run: |
+          mkdir -p output
+          cp clients/android/app/build/outputs/apk/debug/app-debug.apk output/J1-Intercom-Android-v1.1.0.apk
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --print-certs output/J1-Intercom-Android-v1.1.0.apk
+          cd output
+          sha256sum J1-Intercom-Android-v1.1.0.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J1-Intercom-Android-v1.1.0
+          path: output/*
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Verify and extract client sources
+        shell: pwsh
+        run: |
+          $zip = 'J1-Intercom-clients-v1.1.0.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ed4aa1d90924560907bd3b043fcc8717085e46075899f6ed5cdc6c0feceac359') { throw 'Source archive checksum mismatch' }
+          python -m zipfile -e $zip clients
+      - name: Install build dependencies
+        run: python -m pip install pyserial==3.5 Pillow==11.3.0 pyinstaller==6.11.1
+      - name: Test Studio protocol
+        working-directory: clients/studio
+        run: python -m unittest -v test_protocol
+      - name: Build standalone Windows executable
+        working-directory: clients/studio
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name J1-Intercom-Studio-v1.1.0 --hidden-import serial.tools.list_ports_windows studio.py
+      - name: Package executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path output -Force | Out-Null
+          Copy-Item clients/studio/dist/J1-Intercom-Studio-v1.1.0.exe output/
+          $hash = (Get-FileHash output/J1-Intercom-Studio-v1.1.0.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content output/SHA256SUMS.txt "$hash  J1-Intercom-Studio-v1.1.0.exe" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: J1-Intercom-Windows-v1.1.0
+          path: output/*
+          if-no-files-found: error
+          retention-days: 30
