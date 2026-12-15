@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - J1-Intercom-clients-v1.1.0.zip
+      - .github/workflows/build-clients.yml
   workflow_dispatch:
 
 permissions:
@@ -26,8 +27,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          cache-disabled: true
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: 11076708
+          packages: "platforms;android-35 build-tools;35.0.0"
       - name: Compile and sign development APK
         working-directory: clients/android
         run: gradle --no-daemon :app:assembleDebug
